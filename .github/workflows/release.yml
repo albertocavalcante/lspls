@@ -75,6 +75,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.ref_name }}
+          STEPS_NOTES_OUTPUTS_RELEASE_NOTES: ${{ steps.notes.outputs.release-notes }}
         run: |
           PRERELEASE_FLAG=""
           if [[ "$TAG" == *"-"* ]]; then
@@ -83,6 +84,6 @@ jobs:
 
           gh release create "$TAG" \
             --title "$TAG" \
-            --notes "${{ steps.notes.outputs.release-notes }}" \
+            --notes "${STEPS_NOTES_OUTPUTS_RELEASE_NOTES}" \
             $PRERELEASE_FLAG \
             release-assets/*
