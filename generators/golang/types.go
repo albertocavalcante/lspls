@@ -129,10 +129,10 @@ func (g *Generator) generateTypeAlias(a *model.TypeAlias) {
 		fmt.Fprintf(&buf, "//\n// Deprecated: %s\n", a.Deprecated)
 	}
 
-	goType := g.goType(a.Type)
 	// LSPAny is any JSON value, which a union struct cannot hold without loss.
-	if a.Name == lspbase.TypeLSPAny {
-		goType = "any"
+	goType := "any"
+	if a.Name != lspbase.TypeLSPAny {
+		goType = g.goType(a.Type)
 	}
 	fmt.Fprintf(&buf, "type %s = %s\n\n", exportName(a.Name), goType)
 
