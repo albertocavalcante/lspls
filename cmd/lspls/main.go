@@ -14,7 +14,7 @@
 //
 //	--target         Target generator (default: go)
 //	-o, --output     Output directory or file (default: stdout)
-//	-v, --version    LSP version/git ref (default: 3.17.6)
+//	-v, --version    LSP version/git ref (default: 3.17.6, with --repo: the working tree)
 //	-t, --types      Comma-separated types to generate (default: all)
 //	-p, --package    Go package name (default: protocol)
 //	--spec           Path to local metaModel.json
@@ -59,7 +59,7 @@ func run() error {
 
 	// Generate command flags
 	output := flag.String("o", "", "Output directory or file (default: stdout)")
-	lspVersion := flag.String("v", fetch.DefaultRef, "LSP version or git ref")
+	lspVersion := flag.String("v", "", "LSP version or git ref (default: "+fetch.DefaultRef+")")
 	types := flag.String("t", "", "Comma-separated types to generate (default: all)")
 	packageName := flag.String("p", "protocol", "Package name (for Go: Go package name)")
 	specPath := flag.String("spec", "", "Path to local metaModel.json")
@@ -81,7 +81,8 @@ Flags:
   --target string  Target generator (default: go)
                    Available: %s
   -o string        Output directory or file (default: stdout)
-  -v string        LSP version or git ref (default: %s)
+  -v string        LSP version or git ref (default: %s,
+                   or the working tree with --repo)
   -t string        Comma-separated types to generate (default: all)
   -p string        Package name (default: protocol)
   --spec string    Path to local metaModel.json

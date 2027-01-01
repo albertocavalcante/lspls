@@ -37,7 +37,7 @@ const (
 // Options configures how to fetch the LSP specification.
 type Options struct {
 	// Ref is the git reference (tag or branch) to use.
-	// If empty, DefaultRef is used.
+	// If empty, DefaultRef is cloned, or the working tree of RepoDir is read.
 	Ref string
 
 	// LocalPath is a path to a local metaModel.json file.
@@ -57,7 +57,7 @@ type Result struct {
 	// Model is the parsed LSP specification.
 	Model *model.Model
 
-	// Ref is the git reference that was used.
+	// Ref is the git reference that was read, if one was.
 	Ref string
 
 	// CommitHash is the git commit hash (if fetched from git).
@@ -79,7 +79,7 @@ func Fetch(ctx context.Context, opts Options) (*Result, error) {
 	}
 
 	if opts.RepoDir != "" {
-		return fetchFromRepo(opts.RepoDir, opts.Ref)
+		return fetchFromRepo(ctx, opts.RepoDir, opts.Ref)
 	}
 
 	return fetchFromGit(ctx, opts)
@@ -103,10 +103,25 @@ func fetchFromFile(path string) (*Result, error) {
 	}, nil
 }
 
-// fetchFromRepo reads the specification from an existing repository clone.
-func fetchFromRepo(repoDir, ref string) (*Result, error) {
-	path := filepath.Join(repoDir, MetaModelPath)
-	data, err := os.ReadFile(path)
+// fetchFromRepo reads the specification from an existing repository clone:
+// from the commit that ref names, or from the working tree when ref is empty.
+// The Ref of the result is empty in the second case.
+func fetchFromRepo(ctx context.Context, repoDir, ref string) (*Result, error) {
+	var data []byte
+	var hash string
+	var err error
+	if ref == "" {
+		data, err = os.ReadFile(filepath.Join(repoDir, MetaModelPath))
+		hash = gitHead(ctx, repoDir)
+	} else {
+		hash, err = gitOutput(ctx, repoDir, "rev-parse", "--verify", "--end-of-options", ref+"^{commit}")
+		if err != nil {
+			return nil, fmt.Errorf("resolve ref %q in %s: %w", ref, repoDir, err)
+		}
+		var content string
+		content, err = gitOutput(ctx, repoDir, "show", hash+":"+MetaModelPath)
+		data = []byte(content)
+	}
 	if err != nil {
 		return nil, fmt.Errorf("read from repo: %w", err)
 	}
@@ -115,9 +130,6 @@ func fetchFromRepo(repoDir, ref string) (*Result, error) {
 	if err != nil {
 		return nil, fmt.Errorf("parse model: %w", err)
 	}
-
-	// Try to get commit hash
-	hash := getGitHash(repoDir)
 
 	return &Result{
 		Model:      m,
@@ -179,7 +191,7 @@ func fetchFromGit(ctx context.Context, opts Options) (*Result, error) {
 		return nil, fmt.Errorf("parse model: %w", err)
 	}
 
-	hash := getGitHash(tmpDir)
+	hash := gitHead(ctx, tmpDir)
 
 	return &Result{
 		Model:      m,
@@ -222,48 +234,30 @@ func injectLineNumbers(data []byte) []byte {
 	return result
 }
 
-// getGitHash returns the current commit hash for a repository.
-func getGitHash(repoDir string) string {
-	// Try reading HEAD directly
-	headPath := filepath.Join(repoDir, ".git", "HEAD")
-	data, err := os.ReadFile(headPath)
+// gitHead returns the commit checked out in repoDir, or "" when repoDir is not
+// the top of a git working tree.
+func gitHead(ctx context.Context, repoDir string) string {
+	// Without this git would report the commit of an enclosing repository.
+	if _, err := os.Stat(filepath.Join(repoDir, ".git")); err != nil {
+		return ""
+	}
+	hash, err := gitOutput(ctx, repoDir, "rev-parse", "--verify", "HEAD")
 	if err != nil {
 		return ""
 	}
-
-	content := strings.TrimSpace(string(data))
-
-	// Direct hash (detached HEAD)
-	if len(content) == 40 && isHex(content) {
-		return content
-	}
-
-	// Reference (e.g., "ref: refs/heads/main")
-	if strings.HasPrefix(content, "ref: ") {
-		refPath := filepath.Join(repoDir, ".git", content[5:])
-		data, err := os.ReadFile(refPath)
-		if err != nil {
-			return ""
-		}
-		hash := strings.TrimSpace(string(data))
-		if len(hash) >= 40 {
-			return hash[:40]
-		}
-	}
-
-	return ""
+	return hash
 }
 
-func isHex(s string) bool {
-	for _, c := range s {
-		isDigit := c >= '0' && c <= '9'
-		isLowerHex := c >= 'a' && c <= 'f'
-		isUpperHex := c >= 'A' && c <= 'F'
-		if !isDigit && !isLowerHex && !isUpperHex {
-			return false
-		}
+// gitOutput runs git in repoDir and returns its output without the final newline.
+func gitOutput(ctx context.Context, repoDir string, args ...string) (string, error) {
+	cmd := exec.CommandContext(ctx, "git", append([]string{"-C", repoDir}, args...)...)
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
+	out, err := cmd.Output()
+	if err != nil {
+		return "", fmt.Errorf("git %s: %w (stderr: %s)", args[0], err, strings.TrimSpace(stderr.String()))
 	}
-	return true
+	return strings.TrimSuffix(string(out), "\n"), nil
 }
 
 // Raw fetches the raw metaModel.json content via HTTP (for quick access).
