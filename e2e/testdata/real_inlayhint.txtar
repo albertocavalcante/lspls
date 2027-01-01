@@ -129,15 +129,15 @@ type InlayHint struct {
 	// The label of this hint.
 	Label string `json:"label"`
 	// The kind of this hint.
-	Kind InlayHintKind `json:"kind,omitempty"`
+	Kind *InlayHintKind `json:"kind,omitempty"`
 	// An optional tooltip for this hint.
-	Tooltip string `json:"tooltip,omitempty"`
+	Tooltip *string `json:"tooltip,omitempty"`
 	// Render padding before the hint.
-	PaddingLeft bool `json:"paddingLeft,omitempty"`
+	PaddingLeft *bool `json:"paddingLeft,omitempty"`
 	// Render padding after the hint.
-	PaddingRight bool `json:"paddingRight,omitempty"`
+	PaddingRight *bool `json:"paddingRight,omitempty"`
 	// A data entry field that is preserved on an inlay hint between a `textDocument/inlayHint` and a `inlayHint/resolve` request.
-	Data any `json:"data,omitempty"`
+	Data any `json:"data,omitzero"`
 }
 
 //

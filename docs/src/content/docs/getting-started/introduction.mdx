@@ -38,7 +38,8 @@ The LSP specification is defined in TypeScript and published as `metaModel.json`
 3. **Generates** Go code with proper type mappings:
    - TypeScript interfaces to Go structs
    - TypeScript unions (`A | B`) to union types with JSON marshaling
-   - TypeScript `T | null` to Go `*T` with `omitempty`
+   - TypeScript `T | null` to Go `*T`
+   - Optional fields to pointers, or `omitzero` for slices, maps and `any`
    - Enumerations to Go `const` with typed values
 
 ## Next Steps

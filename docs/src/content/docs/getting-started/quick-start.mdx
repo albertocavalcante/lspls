@@ -79,13 +79,13 @@ type InlayHint struct {
     // The label of this hint.
     Label []InlayHintLabelPart `json:"label"`
     // The kind of this hint.
-    Kind InlayHintKind `json:"kind,omitempty"`
+    Kind *InlayHintKind `json:"kind,omitempty"`
     // Optional text edits.
-    TextEdits []TextEdit `json:"textEdits,omitempty"`
+    TextEdits []TextEdit `json:"textEdits,omitzero"`
     // Render padding before the hint.
-    PaddingLeft bool `json:"paddingLeft,omitempty"`
+    PaddingLeft *bool `json:"paddingLeft,omitempty"`
     // Render padding after the hint.
-    PaddingRight bool `json:"paddingRight,omitempty"`
+    PaddingRight *bool `json:"paddingRight,omitempty"`
 }
 ```
 

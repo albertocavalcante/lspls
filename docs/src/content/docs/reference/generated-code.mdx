@@ -25,7 +25,7 @@ package protocol
 
 ### Structures
 
-TypeScript interfaces become Go structs:
+TypeScript interfaces become Go structs. Generated code needs Go 1.24 or later, for the `omitzero` tag:
 
 ```go
 // Represents a location inside a resource.
@@ -39,19 +39,21 @@ type Location struct {
 
 ### Optional Fields
 
-Optional fields use pointer types with `omitempty`:
+An optional field is left out of JSON when unset, and kept when set, also when
+it holds a zero value. Scalars, structs and unions are pointers with
+`omitempty`. Slices, maps and `any` use `omitzero`, so `nil` is left out and an
+empty value is kept:
 
 ```go
-type TextDocumentIdentifier struct {
-    Uri DocumentUri `json:"uri"`
-}
-
-type OptionalVersionedTextDocumentIdentifier struct {
-    TextDocumentIdentifier
-    // The version number, can be null.
-    Version *int32 `json:"version,omitempty"`
+type CodeAction struct {
+    Title       string       `json:"title"`
+    IsPreferred *bool        `json:"isPreferred,omitempty"`
+    Diagnostics []Diagnostic `json:"diagnostics,omitzero"`
 }
 ```
+
+`LSPAny` is `any`. A field that is both optional and nullable cannot tell an
+explicit `null` from an absent value.
 
 ### Enumerations
 

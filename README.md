@@ -121,10 +121,10 @@ type Client interface {
 type InlayHint struct {
     Position     Position             `json:"position"`
     Label        []InlayHintLabelPart `json:"label"`
-    Kind         InlayHintKind        `json:"kind,omitempty"`
-    TextEdits    []TextEdit           `json:"textEdits,omitempty"`
-    PaddingLeft  bool                 `json:"paddingLeft,omitempty"`
-    PaddingRight bool                 `json:"paddingRight,omitempty"`
+    Kind         *InlayHintKind       `json:"kind,omitempty"`
+    TextEdits    []TextEdit           `json:"textEdits,omitzero"`
+    PaddingLeft  *bool                `json:"paddingLeft,omitempty"`
+    PaddingRight *bool                `json:"paddingRight,omitempty"`
 }
 
 type InlayHintKind uint32
@@ -149,12 +149,16 @@ const (
 |-------------------|-----------------------------|
 | `interface`       | `struct`                    |
 | `A \| B` (union)  | `Or_A_B` with JSON methods  |
-| `T \| null`       | `*T` with `omitempty`       |
+| `T \| null`       | `*T`                        |
+| optional `T`      | `*T`, or `T` with `omitzero` for slices, maps and `any` |
+| `LSPAny`          | `any`                       |
 | `enum`            | `type X int32/string`       |
 | `integer`         | `int32`                     |
 | `uinteger`        | `uint32`                    |
 | `decimal`         | `float64`                   |
 | `URI`             | `string`                    |
+
+Generated Go code needs Go 1.24 or later, for the `omitzero` tag.
 
 ## Supported Versions
 
