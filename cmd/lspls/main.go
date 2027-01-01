@@ -166,9 +166,17 @@ Examples:
 		fmt.Fprintf(os.Stderr, "Using generator: %s v%s\n", gen.Metadata().Name, gen.Metadata().Version)
 	}
 
+	// A target that is a directory, or is named like one, gets one file per
+	// generated part. A file or stdout gets everything in one.
+	toDir := !*dryRun && (strings.HasSuffix(*output, "/") || isDir(*output))
+	outputDir := ""
+	if toDir {
+		outputDir = *output
+	}
+
 	// Build generator config
 	cfg := generator.Config{
-		OutputDir:       *output,
+		OutputDir:       outputDir,
 		ResolveDeps:     *resolveDeps,
 		IncludeProposed: *proposed,
 		GenerateClient:  true,
@@ -196,7 +204,7 @@ Examples:
 
 	// Output
 	if *dryRun || *output == "" {
-		// Dry run or stdout: print first file
+		// Dry run or stdout: there is only one file
 		for _, content := range out.Files {
 			fmt.Println(string(content))
 			break
@@ -206,7 +214,7 @@ Examples:
 
 	// Write files
 	outputPath := *output
-	if strings.HasSuffix(outputPath, "/") || isDir(outputPath) {
+	if toDir {
 		// Directory output
 		if err := os.MkdirAll(outputPath, 0o755); err != nil {
 			return fmt.Errorf("create output directory: %w", err)
@@ -227,7 +235,7 @@ Examples:
 			return fmt.Errorf("create output directory: %w", err)
 		}
 
-		// Write combined or first file
+		// Write the only file
 		for _, content := range out.Files {
 			if err := os.WriteFile(outputPath, content, 0o644); err != nil {
 				return fmt.Errorf("write output: %w", err)
