@@ -64,7 +64,7 @@ type CodeActionKind string
 // Options for code action request.
 type CodeActionOptions struct {
 	// CodeActionKinds that this server may return.
-	CodeActionKinds []CodeActionKind `json:"codeActionKinds,omitempty"`
+	CodeActionKinds []CodeActionKind `json:"codeActionKinds,omitzero"`
 }
 
 const (

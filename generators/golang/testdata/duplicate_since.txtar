@@ -49,7 +49,7 @@ var _ = json.RawMessage{} // suppress unused import
 // @since 3.16.0
 type CallHierarchyClientCapabilities struct {
 	// Whether the client supports dynamic registration.
-	DynamicRegistration bool `json:"dynamicRegistration,omitempty"`
+	DynamicRegistration *bool `json:"dynamicRegistration,omitempty"`
 }
 
 // A type without @since in documentation.

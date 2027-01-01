@@ -60,5 +60,5 @@ type PublishDiagnosticsParams struct {
 // A workspace edit represents changes to many resources.
 type WorkspaceEdit struct {
 	// Holds changes to existing resources.
-	Changes map[string][]TextEdit `json:"changes,omitempty"`
+	Changes map[string][]TextEdit `json:"changes,omitzero"`
 }

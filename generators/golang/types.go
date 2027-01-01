@@ -65,11 +65,21 @@ func (g *Generator) generateProperty(buf *bytes.Buffer, p *model.Property) {
 
 	// Field declaration
 	goName := exportName(p.Name)
-	goType := g.goType(p.Type, p.Optional)
+	goType := g.goType(p.Type)
 
+	// An unset optional field must be left out, and a set one must be kept,
+	// even when it holds a zero value.
 	jsonTag := p.Name
 	if p.Optional {
-		jsonTag += ",omitempty"
+		switch {
+		case strings.HasPrefix(goType, "*"):
+			jsonTag += ",omitempty"
+		case g.nilable(p.Type, nil):
+			jsonTag += ",omitzero" // unlike omitempty, keeps [] and {}
+		default:
+			goType = "*" + goType
+			jsonTag += ",omitempty"
+		}
 	}
 
 	fmt.Fprintf(buf, "\t%s %s `json:\"%s\"`\n", goName, goType, jsonTag)
@@ -119,14 +129,50 @@ func (g *Generator) generateTypeAlias(a *model.TypeAlias) {
 		fmt.Fprintf(&buf, "//\n// Deprecated: %s\n", a.Deprecated)
 	}
 
-	goType := g.goType(a.Type, false)
+	goType := g.goType(a.Type)
+	// LSPAny is any JSON value, which a union struct cannot hold without loss.
+	if a.Name == lspbase.TypeLSPAny {
+		goType = "any"
+	}
 	fmt.Fprintf(&buf, "type %s = %s\n\n", exportName(a.Name), goType)
 
 	g.types.set(a.Name, buf.String())
 }
 
+// nilable reports whether the Go type of t has a nil value of its own, so that
+// an optional field of that type needs no pointer.
+func (g *Generator) nilable(t *model.Type, seen []string) bool {
+	if t == nil || t.IsOptional() {
+		return true
+	}
+	switch t.Kind {
+	case "base":
+		return g.goBaseType(t) == "any"
+	case "stringLiteral":
+		return false
+	case "reference":
+		if t.Name == lspbase.TypeLSPAny {
+			return true
+		}
+		for _, a := range g.model.TypeAliases {
+			if a.Name == t.Name && !slices.Contains(seen, a.Name) {
+				return g.nilable(a.Type, append(seen, a.Name))
+			}
+		}
+		return false
+	case "or":
+		items := g.unionItems(t)
+		if len(items) == 1 {
+			return g.nilable(items[0], seen)
+		}
+		return len(items) == 0
+	default:
+		return true
+	}
+}
+
 // goType converts an LSP type to its Go equivalent.
-func (g *Generator) goType(t *model.Type, _ bool) string {
+func (g *Generator) goType(t *model.Type) string {
 	if t == nil {
 		return "any"
 	}
@@ -134,7 +180,7 @@ func (g *Generator) goType(t *model.Type, _ bool) string {
 	// Handle optional types (T | null)
 	if t.IsOptional() {
 		inner := t.NonNullType()
-		return "*" + g.goType(inner, false)
+		return "*" + g.goType(inner)
 	}
 
 	switch t.Kind {
@@ -145,13 +191,13 @@ func (g *Generator) goType(t *model.Type, _ bool) string {
 		return exportName(t.Name)
 
 	case "array":
-		return "[]" + g.goType(t.Element, false)
+		return "[]" + g.goType(t.Element)
 
 	case "map":
-		keyType := g.goType(t.Key, false)
+		keyType := g.goType(t.Key)
 		valType := "any"
 		if vt, ok := t.Value.(*model.Type); ok {
-			valType = g.goType(vt, false)
+			valType = g.goType(vt)
 		}
 		return fmt.Sprintf("map[%s]%s", keyType, valType)
 
@@ -241,6 +287,22 @@ func (g *Generator) typeNameForIdent(t *model.Type) string {
 	}
 }
 
+// unionItems returns the members of a union that get a Go type: all but null
+// and, without proposed features, proposed types.
+func (g *Generator) unionItems(t *model.Type) []*model.Type {
+	var items []*model.Type
+	for _, item := range t.Items {
+		if item.Kind == "base" && item.Name == "null" {
+			continue
+		}
+		if !g.config.IncludeProposed && item.Kind == "reference" && g.isProposed(item.Name) {
+			continue
+		}
+		items = append(items, item)
+	}
+	return items
+}
+
 // getOrType returns the Go type name for an "or" union type, registering it
 // for generation if not already done. Returns "any" for empty or single-item unions.
 func (g *Generator) getOrType(t *model.Type) string {
@@ -248,23 +310,11 @@ func (g *Generator) getOrType(t *model.Type) string {
 		return "any"
 	}
 
-	// Filter out null items (already handled by IsOptional) and
-	// proposed types when IncludeProposed is false
-	var nonNullItems []*model.Type
-	for _, item := range t.Items {
-		if item.Kind == "base" && item.Name == "null" {
-			continue
-		}
-		// Skip proposed reference types when not including proposed features
-		if !g.config.IncludeProposed && item.Kind == "reference" && g.isProposed(item.Name) {
-			continue
-		}
-		nonNullItems = append(nonNullItems, item)
-	}
+	nonNullItems := g.unionItems(t)
 
 	// If only one non-null item, just use that type directly
 	if len(nonNullItems) == 1 {
-		return g.goType(nonNullItems[0], false)
+		return g.goType(nonNullItems[0])
 	}
 
 	// If no items left, return any
@@ -281,7 +331,7 @@ func (g *Generator) getOrType(t *model.Type) string {
 	for _, item := range nonNullItems {
 		pairs = append(pairs, namePair{
 			identName: g.typeNameForIdent(item),
-			goType:    g.goType(item, false),
+			goType:    g.goType(item),
 		})
 	}
 

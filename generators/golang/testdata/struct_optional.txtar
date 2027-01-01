@@ -58,5 +58,5 @@ type VersionedTextDocumentIdentifier struct {
 	// The text document's URI.
 	Uri string `json:"uri"`
 	// The version number of this document. If omitted, the version is unknown.
-	Version int32 `json:"version,omitempty"`
+	Version *int32 `json:"version,omitempty"`
 }

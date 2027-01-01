@@ -54,12 +54,12 @@ func (g *Generator) processRequests() {
 
 		// Set params type
 		if req.Params != nil {
-			info.paramsType = "*" + g.goType(req.Params, false)
+			info.paramsType = "*" + g.goType(req.Params)
 		}
 
 		// Set result type
 		if req.Result != nil {
-			resultType := g.goType(req.Result, false)
+			resultType := g.goType(req.Result)
 			// Add pointer prefix if not already a pointer or slice
 			if !strings.HasPrefix(resultType, "*") && !strings.HasPrefix(resultType, "[]") {
 				resultType = "*" + resultType
@@ -88,7 +88,7 @@ func (g *Generator) processNotifications() {
 
 		// Set params type
 		if notif.Params != nil {
-			info.paramsType = "*" + g.goType(notif.Params, false)
+			info.paramsType = "*" + g.goType(notif.Params)
 		}
 
 		g.addMethodToInterfaces(info, notif.Direction)
