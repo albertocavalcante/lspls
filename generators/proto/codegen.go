@@ -297,6 +297,13 @@ func (g *Codegen) generateMessage(s *model.Structure) string {
 
 	fieldNum := 1
 	for _, prop := range s.Properties {
+		// A skipped proposed field keeps its number, so that the others have
+		// the same numbers with and without proposed features.
+		if prop.Proposed && !g.config.IncludeProposed {
+			fieldNum++
+			continue
+		}
+
 		protoType, err := g.convertType(prop.Type)
 		if err != nil {
 			// Skip fields we can't convert
@@ -350,6 +357,9 @@ func (g *Codegen) generateEnum(e *model.Enumeration) string {
 	// Check if any defined value is already 0
 	hasZeroValue := false
 	for _, v := range e.Values {
+		if v.Proposed && !g.config.IncludeProposed {
+			continue
+		}
 		switch val := v.Value.(type) {
 		case float64:
 			if int(val) == 0 {
@@ -387,6 +397,11 @@ func (g *Codegen) generateEnum(e *model.Enumeration) string {
 			nextSeqValue++
 		default:
 			// Unknown type - skip
+			continue
+		}
+
+		// Skipped after numbering, so that the other values keep their numbers.
+		if v.Proposed && !g.config.IncludeProposed {
 			continue
 		}
 

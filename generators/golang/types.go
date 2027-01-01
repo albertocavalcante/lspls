@@ -102,6 +102,10 @@ func (g *Generator) generateEnumeration(e *model.Enumeration) {
 
 	// Generate constants
 	for _, v := range e.Values {
+		if v.Proposed && !g.config.IncludeProposed {
+			continue
+		}
+
 		var constBuf bytes.Buffer
 		if v.Documentation != "" {
 			writeDocComment(&constBuf, v.Documentation)

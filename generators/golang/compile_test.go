@@ -129,3 +129,26 @@ func TestOptionalFields(t *testing.T) {
 		}
 	}
 }
+
+func TestProposedEnumValues(t *testing.T) {
+	str := &model.Type{Kind: "base", Name: "string"}
+	m := &model.Model{Enumerations: []*model.Enumeration{{
+		Name: "Kind",
+		Type: str,
+		Values: []model.EnumValue{
+			{Name: "Log", Value: "log"},
+			{Name: "Debug", Value: "debug", Proposed: true},
+		},
+	}}}
+
+	for _, proposed := range []bool{false, true} {
+		out, err := golang.New(m, golang.Config{PackageName: "protocol", IncludeProposed: proposed}).Generate()
+		if err != nil {
+			t.Fatalf("generate: %v", err)
+		}
+		got := string(out.Protocol)
+		if !strings.Contains(got, "KindLog") || strings.Contains(got, "KindDebug") != proposed {
+			t.Errorf("proposed=%t: wrong values:\n%s", proposed, got)
+		}
+	}
+}
