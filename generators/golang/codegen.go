@@ -294,7 +294,8 @@ func (g *Generator) generateCombinedFile() ([]byte, error) {
 	return format.Source(buf.Bytes())
 }
 
-// generateTypesFile produces protocol.go: types, enums, and constants only.
+// generateTypesFile produces protocol.go: types, enums, and constants, including
+// the LSP method names.
 func (g *Generator) generateTypesFile() ([]byte, error) {
 	var buf bytes.Buffer
 
@@ -305,11 +306,13 @@ func (g *Generator) generateTypesFile() ([]byte, error) {
 
 	g.writeTypes(&buf)
 	g.writeConsts(&buf)
+	// The method names are shared by server.go and client.go, so they live here.
+	buf.WriteString(g.generateMethodConstants())
 
 	return format.Source(buf.Bytes())
 }
 
-// generateServerFile produces server.go: method constants and Server interface.
+// generateServerFile produces server.go: the Server interface.
 func (g *Generator) generateServerFile() ([]byte, error) {
 	var buf bytes.Buffer
 
@@ -317,13 +320,12 @@ func (g *Generator) generateServerFile() ([]byte, error) {
 	buf.WriteString("package " + g.config.PackageName + "\n\n")
 	buf.WriteString("import \"context\"\n\n")
 
-	buf.WriteString(g.generateMethodConstants())
 	buf.WriteString(g.generateInterface("Server", g.serverMethods))
 
 	return format.Source(buf.Bytes())
 }
 
-// generateClientFile produces client.go: method constants and Client interface.
+// generateClientFile produces client.go: the Client interface.
 func (g *Generator) generateClientFile() ([]byte, error) {
 	var buf bytes.Buffer
 
@@ -331,7 +333,6 @@ func (g *Generator) generateClientFile() ([]byte, error) {
 	buf.WriteString("package " + g.config.PackageName + "\n\n")
 	buf.WriteString("import \"context\"\n\n")
 
-	buf.WriteString(g.generateMethodConstants())
 	buf.WriteString(g.generateInterface("Client", g.clientMethods))
 
 	return format.Source(buf.Bytes())
