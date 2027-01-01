@@ -13,84 +13,6 @@ import (
 	"testing"
 )
 
-func TestIsHex(t *testing.T) {
-	tests := []struct {
-		name  string
-		input string
-		want  bool
-	}{
-		{
-			name:  "empty string",
-			input: "",
-			want:  true, // all characters (none) are hex
-		},
-		{
-			name:  "valid lowercase hex",
-			input: "0123456789abcdef",
-			want:  true,
-		},
-		{
-			name:  "valid uppercase hex",
-			input: "0123456789ABCDEF",
-			want:  true,
-		},
-		{
-			name:  "valid mixed case hex",
-			input: "aAbBcCdDeEfF",
-			want:  true,
-		},
-		{
-			name:  "valid 40-char git hash",
-			input: "a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2",
-			want:  true,
-		},
-		{
-			name:  "invalid char g",
-			input: "abcdefg",
-			want:  false,
-		},
-		{
-			name:  "invalid char z",
-			input: "123z456",
-			want:  false,
-		},
-		{
-			name:  "invalid char !",
-			input: "abc!def",
-			want:  false,
-		},
-		{
-			name:  "invalid char space",
-			input: "abc def",
-			want:  false,
-		},
-		{
-			name:  "mixed valid and invalid at start",
-			input: "gabc123",
-			want:  false,
-		},
-		{
-			name:  "mixed valid and invalid at end",
-			input: "abc123g",
-			want:  false,
-		},
-		{
-			name:  "only digits",
-			input: "0123456789",
-			want:  true,
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			got := isHex(tt.input)
-			if got != tt.want {
-				t.Errorf("isHex(%q) = %v, want %v", tt.input, got, tt.want)
-			}
-		})
-	}
-}
-
 func TestInjectLineNumbers(t *testing.T) {
 	tests := []struct {
 		name  string
@@ -419,143 +341,6 @@ func TestFetchFromFile(t *testing.T) {
 	}
 }
 
-func TestGetGitHash(t *testing.T) {
-	tests := []struct {
-		name     string
-		setup    func(dir string) // set up the mock git repo
-		wantHash string
-	}{
-		{
-			name: "detached HEAD with direct hash",
-			setup: func(dir string) {
-				gitDir := filepath.Join(dir, ".git")
-				if err := os.MkdirAll(gitDir, 0755); err != nil {
-					t.Fatalf("failed to create .git dir: %v", err)
-				}
-				hash := "a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2"
-				if err := os.WriteFile(filepath.Join(gitDir, "HEAD"), []byte(hash+"\n"), 0644); err != nil {
-					t.Fatalf("failed to write HEAD: %v", err)
-				}
-			},
-			wantHash: "a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2",
-		},
-		{
-			name: "HEAD references branch",
-			setup: func(dir string) {
-				gitDir := filepath.Join(dir, ".git")
-				refsDir := filepath.Join(gitDir, "refs", "heads")
-				if err := os.MkdirAll(refsDir, 0755); err != nil {
-					t.Fatalf("failed to create refs dir: %v", err)
-				}
-				if err := os.WriteFile(filepath.Join(gitDir, "HEAD"), []byte("ref: refs/heads/main\n"), 0644); err != nil {
-					t.Fatalf("failed to write HEAD: %v", err)
-				}
-				hash := "b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3"
-				if err := os.WriteFile(filepath.Join(refsDir, "main"), []byte(hash+"\n"), 0644); err != nil {
-					t.Fatalf("failed to write ref: %v", err)
-				}
-			},
-			wantHash: "b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3",
-		},
-		{
-			name: "HEAD references non-existent branch",
-			setup: func(dir string) {
-				gitDir := filepath.Join(dir, ".git")
-				if err := os.MkdirAll(gitDir, 0755); err != nil {
-					t.Fatalf("failed to create .git dir: %v", err)
-				}
-				if err := os.WriteFile(filepath.Join(gitDir, "HEAD"), []byte("ref: refs/heads/nonexistent\n"), 0644); err != nil {
-					t.Fatalf("failed to write HEAD: %v", err)
-				}
-			},
-			wantHash: "",
-		},
-		{
-			name: "no .git directory",
-			setup: func(dir string) {
-				// Don't create anything
-			},
-			wantHash: "",
-		},
-		{
-			name: "invalid HEAD content",
-			setup: func(dir string) {
-				gitDir := filepath.Join(dir, ".git")
-				if err := os.MkdirAll(gitDir, 0755); err != nil {
-					t.Fatalf("failed to create .git dir: %v", err)
-				}
-				if err := os.WriteFile(filepath.Join(gitDir, "HEAD"), []byte("invalid content\n"), 0644); err != nil {
-					t.Fatalf("failed to write HEAD: %v", err)
-				}
-			},
-			wantHash: "",
-		},
-		{
-			name: "HEAD with non-hex content same length as hash",
-			setup: func(dir string) {
-				gitDir := filepath.Join(dir, ".git")
-				if err := os.MkdirAll(gitDir, 0755); err != nil {
-					t.Fatalf("failed to create .git dir: %v", err)
-				}
-				// 40 chars but contains invalid hex chars
-				if err := os.WriteFile(filepath.Join(gitDir, "HEAD"), []byte("ghijklmnopghijklmnopghijklmnopghijklmnop\n"), 0644); err != nil {
-					t.Fatalf("failed to write HEAD: %v", err)
-				}
-			},
-			wantHash: "",
-		},
-		{
-			name: "ref file with extra content",
-			setup: func(dir string) {
-				gitDir := filepath.Join(dir, ".git")
-				refsDir := filepath.Join(gitDir, "refs", "heads")
-				if err := os.MkdirAll(refsDir, 0755); err != nil {
-					t.Fatalf("failed to create refs dir: %v", err)
-				}
-				if err := os.WriteFile(filepath.Join(gitDir, "HEAD"), []byte("ref: refs/heads/main\n"), 0644); err != nil {
-					t.Fatalf("failed to write HEAD: %v", err)
-				}
-				// Hash with extra content after it
-				hash := "c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4 extra stuff"
-				if err := os.WriteFile(filepath.Join(refsDir, "main"), []byte(hash+"\n"), 0644); err != nil {
-					t.Fatalf("failed to write ref: %v", err)
-				}
-			},
-			wantHash: "c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4",
-		},
-		{
-			name: "short hash in ref file",
-			setup: func(dir string) {
-				gitDir := filepath.Join(dir, ".git")
-				refsDir := filepath.Join(gitDir, "refs", "heads")
-				if err := os.MkdirAll(refsDir, 0755); err != nil {
-					t.Fatalf("failed to create refs dir: %v", err)
-				}
-				if err := os.WriteFile(filepath.Join(gitDir, "HEAD"), []byte("ref: refs/heads/main\n"), 0644); err != nil {
-					t.Fatalf("failed to write HEAD: %v", err)
-				}
-				// Short hash
-				if err := os.WriteFile(filepath.Join(refsDir, "main"), []byte("abc123\n"), 0644); err != nil {
-					t.Fatalf("failed to write ref: %v", err)
-				}
-			},
-			wantHash: "",
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			dir := t.TempDir()
-			tt.setup(dir)
-
-			got := getGitHash(dir)
-			if got != tt.wantHash {
-				t.Errorf("getGitHash() = %q, want %q", got, tt.wantHash)
-			}
-		})
-	}
-}
-
 func TestFetchFromRepo(t *testing.T) {
 	tests := []struct {
 		name        string
@@ -583,18 +368,8 @@ func TestFetchFromRepo(t *testing.T) {
 				if err := os.WriteFile(filepath.Join(protocolDir, "metaModel.json"), []byte(content), 0644); err != nil {
 					t.Fatalf("failed to write metaModel.json: %v", err)
 				}
-
-				// Create .git directory with HEAD
-				gitDir := filepath.Join(dir, ".git")
-				if err := os.MkdirAll(gitDir, 0755); err != nil {
-					t.Fatalf("failed to create .git dir: %v", err)
-				}
-				hash := "d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5"
-				if err := os.WriteFile(filepath.Join(gitDir, "HEAD"), []byte(hash+"\n"), 0644); err != nil {
-					t.Fatalf("failed to write HEAD: %v", err)
-				}
 			},
-			ref:     "v3.17.0",
+			ref:     "",
 			wantErr: false,
 			checkResult: func(t *testing.T, result *Result) {
 				if result.Model == nil {
@@ -603,11 +378,8 @@ func TestFetchFromRepo(t *testing.T) {
 				if result.Model.Version.Version != "3.17.0" {
 					t.Errorf("version = %q, want %q", result.Model.Version.Version, "3.17.0")
 				}
-				if result.Ref != "v3.17.0" {
-					t.Errorf("ref = %q, want %q", result.Ref, "v3.17.0")
-				}
-				if result.CommitHash != "d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5" {
-					t.Errorf("commitHash = %q, want %q", result.CommitHash, "d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5")
+				if result.Ref != "" || result.CommitHash != "" {
+					t.Errorf("ref = %q, commit = %q, want none", result.Ref, result.CommitHash)
 				}
 				if result.Source != "repo://"+filepath.Dir(filepath.Dir(result.Source[7:])) {
 					// Just check it starts with repo://
@@ -677,7 +449,7 @@ func TestFetchFromRepo(t *testing.T) {
 			dir := t.TempDir()
 			tt.setup(dir)
 
-			result, err := fetchFromRepo(dir, tt.ref)
+			result, err := fetchFromRepo(t.Context(), dir, tt.ref)
 			if (err != nil) != tt.wantErr {
 				t.Errorf("fetchFromRepo() error = %v, wantErr %v", err, tt.wantErr)
 				return
