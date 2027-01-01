@@ -8,7 +8,9 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/albertocavalcante/lspls/generators/golang"
@@ -65,6 +67,31 @@ func TestFullSpecRoundTrip(t *testing.T) {
 	registry.WriteString("package protocol\n\nvar newValue = map[string]func() any{\n")
 	for _, name := range types {
 		fmt.Fprintf(&registry, "%q: func() any { return new(%s) },\n", name, name)
+	}
+	registry.WriteString("}\n")
+
+	// Wrappers of unions that only appear in request results and fields.
+	result := func(method string) string {
+		m := regexp.MustCompile(`\) \(\*(Or_\w+), error\)`)
+		_, after, found := strings.Cut(string(out.Protocol), "\t"+method+"(context.Context, ")
+		line, _, _ := strings.Cut(after, "\n")
+		match := m.FindStringSubmatch(line)
+		if !found || match == nil {
+			t.Fatalf("no union result for %s", method)
+		}
+		return match[1]
+	}
+	change := regexp.MustCompile(`DocumentChanges +\[\](Or_\w+)`).FindStringSubmatch(string(out.Protocol))
+	if change == nil {
+		t.Fatal("no union in documentChanges")
+	}
+	registry.WriteString("\nvar laxValue = map[string]func() any{\n")
+	for name, union := range map[string]string{
+		"Completion": result("TextDocumentCompletion"),
+		"Report":     "DocumentDiagnosticReport",
+		"Change":     change[1],
+	} {
+		fmt.Fprintf(&registry, "%q: func() any { return new(%s) },\n", name, union)
 	}
 	registry.WriteString("}\n")
 

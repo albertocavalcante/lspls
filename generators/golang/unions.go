@@ -68,7 +68,7 @@ func (g *Generator) generateOrTypes() string {
 
 	// Rendering the members above registered every structure they reach.
 	for _, name := range shapes.Objects() {
-		fmt.Fprintf(&buf, "func lspShape%s(v any) int {\n", exportName(name))
+		fmt.Fprintf(&buf, "func lspShape%s(v any, lax bool) int {\n", exportName(name))
 		fmt.Fprintf(&buf, "\treturn %s\n}\n\n", objectExpr(shapes.Object(name)))
 	}
 	buf.WriteString(unionRuntime)
@@ -114,14 +114,7 @@ func (g *Generator) generateOrType(buf *bytes.Buffer, shapes *shape.Builder, inf
 	}
 	candidates := make([]candidate, 0, len(info.members))
 	for _, m := range info.members {
-		s := shapes.Of(m.types[0])
-		if len(m.types) > 1 {
-			s = &shape.Shape{Kind: shape.Or}
-			for _, t := range m.types {
-				s.Items = append(s.Items, shapes.Of(t))
-			}
-		}
-		candidates = append(candidates, candidate{m.goType, s})
+		candidates = append(candidates, candidate{m.goType, shapes.Union(m.types)})
 	}
 	slices.SortStableFunc(candidates, func(a, b candidate) int {
 		return shapes.Compare(a.shape, b.shape)
@@ -165,7 +158,7 @@ func shapeExpr(s *shape.Shape) string {
 		if s.Name != "" {
 			return "lspShape" + exportName(s.Name)
 		}
-		return "func(v any) int { return " + objectExpr(s.Fields) + " }"
+		return "func(v any, lax bool) int { return " + objectExpr(s.Fields) + " }"
 	default:
 		return "lspAny"
 	}
@@ -181,12 +174,15 @@ func shapeList(shapes []*shape.Shape) string {
 
 func objectExpr(fields []shape.Field) string {
 	var b strings.Builder
-	b.WriteString("lspObject(v,\n")
+	b.WriteString("lspObject(v, lax,\n")
 	for _, f := range fields {
-		if f.Shape == nil {
+		switch {
+		case f.Shape == nil:
 			fmt.Fprintf(&b, "lspField{name: %q},\n", f.Name)
-		} else {
-			fmt.Fprintf(&b, "lspField{%q, %s},\n", f.Name, shapeExpr(f.Shape))
+		case f.Shape.Kind == shape.Literal:
+			fmt.Fprintf(&b, "lspField{name: %q, required: %s, literal: true},\n", f.Name, shapeExpr(f.Shape))
+		default:
+			fmt.Fprintf(&b, "lspField{name: %q, required: %s},\n", f.Name, shapeExpr(f.Shape))
 		}
 	}
 	b.WriteString(")")

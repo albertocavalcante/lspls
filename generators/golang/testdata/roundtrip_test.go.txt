@@ -48,3 +48,32 @@ func TestRoundTrip(t *testing.T) {
 		}
 	}
 }
+
+// Peers, and nil slices in Go, send required properties as null or not at all.
+func TestLaxDecode(t *testing.T) {
+	for _, s := range []struct{ typ, json, member string }{
+		{"Completion", `{"isIncomplete":false,"items":null}`, "CompletionList"},
+		{"Completion", `{"items":[{"label":"x"}]}`, "CompletionList"},
+		{"Report", `{"kind":"full","items":null}`, "RelatedFullDocumentDiagnosticReport"},
+		{"Change", `{"textDocument":{"uri":"u"},"edits":null}`, "TextDocumentEdit"},
+	} {
+		value := laxValue[s.typ]()
+		if err := json.Unmarshal([]byte(s.json), value); err != nil {
+			t.Errorf("%s: %v", s.json, err)
+			continue
+		}
+		if got := reflect.ValueOf(value).Elem().Field(0).Elem().Type().Name(); got != s.member {
+			t.Errorf("%s: decoded as %s, want %s", s.json, got, s.member)
+		}
+	}
+	for _, s := range []struct{ typ, json string }{
+		{"Report", `{"kind":"partial","items":[]}`},
+		{"Report", `{"other":1}`},
+		{"Change", `{"kind":"move","uri":"u"}`},
+		{"Completion", `7`},
+	} {
+		if err := json.Unmarshal([]byte(s.json), laxValue[s.typ]()); err == nil {
+			t.Errorf("%s %s: decoded", s.typ, s.json)
+		}
+	}
+}

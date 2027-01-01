@@ -10,6 +10,7 @@ package shape
 
 import (
 	"cmp"
+	"reflect"
 	"slices"
 
 	"github.com/albertocavalcante/lspls/internal/lspbase"
@@ -121,6 +122,22 @@ func (b *Builder) Of(t *model.Type) *Shape {
 	default:
 		return &Shape{Kind: Any}
 	}
+}
+
+// Union returns the shape of the values of any of types, which share one type
+// in the generated code. The same shape is listed once.
+func (b *Builder) Union(types []*model.Type) *Shape {
+	var items []*Shape
+	for _, t := range types {
+		s := b.Of(t)
+		if !slices.ContainsFunc(items, func(o *Shape) bool { return reflect.DeepEqual(o, s) }) {
+			items = append(items, s)
+		}
+	}
+	if len(items) == 1 {
+		return items[0]
+	}
+	return &Shape{Kind: Or, Items: items}
 }
 
 func (b *Builder) list(types []*model.Type) []*Shape {

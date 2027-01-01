@@ -107,7 +107,9 @@ func (t *Or_Location_ArrLocation) UnmarshalJSON(x []byte) error {
 A member is chosen by the shape of the JSON, not by trying each in turn: its
 required properties and fixed strings such as `"kind": "create"` must be there,
 and among the members that fit, the one declaring most of the properties present
-wins. Unknown properties are ignored. JSON that fits no member is an error.
+wins. Unknown properties are ignored. Only when no member fits is a required
+property allowed to be missing or `null`, as some peers send `"items": null`.
+Fixed strings must still match. JSON that fits no member is an error.
 
 ### Type Aliases
 

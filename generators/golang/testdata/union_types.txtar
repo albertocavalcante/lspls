@@ -111,26 +111,28 @@ func (t *Or_AnnotatedTextEdit_TextEdit) UnmarshalJSON(x []byte) error {
 	)
 }
 
-func lspShapeAnnotatedTextEdit(v any) int {
-	return lspObject(v,
-		lspField{"newText", lspString},
-		lspField{"annotationId", lspString},
+func lspShapeAnnotatedTextEdit(v any, lax bool) int {
+	return lspObject(v, lax,
+		lspField{name: "newText", required: lspString},
+		lspField{name: "annotationId", required: lspString},
 	)
 }
 
-func lspShapeTextEdit(v any) int {
-	return lspObject(v,
-		lspField{"newText", lspString},
+func lspShapeTextEdit(v any, lax bool) int {
+	return lspObject(v, lax,
+		lspField{name: "newText", required: lspString},
 	)
 }
 
 // lspShape reports how well a decoded JSON value fits a type: -1 when it does
 // not fit, and otherwise the number of object properties the type declares.
-type lspShape func(v any) int
+// When lax is set, a required property may be missing or null.
+type lspShape func(v any, lax bool) int
 
 type lspField struct {
 	name     string
 	required lspShape // nil when the property is optional
+	literal  bool     // a fixed string, which tells members apart
 }
 
 type lspMember struct {
@@ -139,7 +141,8 @@ type lspMember struct {
 }
 
 // lspDecode decodes x into the member that fits best. Among members that fit
-// equally well, the first one wins.
+// equally well, the first one wins. Only when none fits are required properties
+// allowed to be missing or null, as some peers send them that way.
 func lspDecode(x []byte, name string, out *any, members ...lspMember) error {
 	if string(x) == "null" {
 		*out = nil
@@ -149,28 +152,30 @@ func lspDecode(x []byte, name string, out *any, members ...lspMember) error {
 	if err := json.Unmarshal(x, &v); err != nil {
 		return err
 	}
-	scores := make([]int, len(members))
-	for i, m := range members {
-		scores[i] = m.shape(v)
-	}
 	var failure error
-	for {
-		best := -1
-		for i, score := range scores {
-			if score >= 0 && (best < 0 || score > scores[best]) {
-				best = i
+	for _, lax := range []bool{false, true} {
+		scores := make([]int, len(members))
+		for i, m := range members {
+			scores[i] = m.shape(v, lax)
+		}
+		for {
+			best := -1
+			for i, score := range scores {
+				if score >= 0 && (best < 0 || score > scores[best]) {
+					best = i
+				}
 			}
+			if best < 0 {
+				break
+			}
+			value, err := members[best].decode(x)
+			if err == nil {
+				*out = value
+				return nil
+			}
+			failure = err
+			scores[best] = -1
 		}
-		if best < 0 {
-			break
-		}
-		value, err := members[best].decode(x)
-		if err == nil {
-			*out = value
-			return nil
-		}
-		failure = err
-		scores[best] = -1
 	}
 	if failure != nil {
 		return fmt.Errorf("%s: %w", name, failure)
@@ -191,51 +196,51 @@ func lspFit(ok bool) int {
 	return -1
 }
 
-func lspAny(any) int { return 0 }
+func lspAny(any, bool) int { return 0 }
 
-func lspNull(v any) int { return lspFit(v == nil) }
+func lspNull(v any, _ bool) int { return lspFit(v == nil) }
 
-func lspBool(v any) int {
+func lspBool(v any, _ bool) int {
 	_, ok := v.(bool)
 	return lspFit(ok)
 }
 
-func lspString(v any) int {
+func lspString(v any, _ bool) int {
 	_, ok := v.(string)
 	return lspFit(ok)
 }
 
-func lspDecimal(v any) int {
+func lspDecimal(v any, _ bool) int {
 	_, ok := v.(float64)
 	return lspFit(ok)
 }
 
-func lspInt(v any) int {
+func lspInt(v any, _ bool) int {
 	n, ok := v.(float64)
 	return lspFit(ok && n >= -1<<31 && n < 1<<31 && n == float64(int64(n)))
 }
 
-func lspUint(v any) int {
+func lspUint(v any, _ bool) int {
 	n, ok := v.(float64)
 	return lspFit(ok && n >= 0 && n < 1<<32 && n == float64(int64(n)))
 }
 
 func lspLiteral(want string) lspShape {
-	return func(v any) int {
+	return func(v any, _ bool) int {
 		got, ok := v.(string)
 		return lspFit(ok && got == want)
 	}
 }
 
 func lspArray(elem lspShape) lspShape {
-	return func(v any) int {
+	return func(v any, lax bool) int {
 		items, ok := v.([]any)
 		if !ok {
 			return -1
 		}
 		total := 0
 		for _, item := range items {
-			score := elem(item)
+			score := elem(item, lax)
 			if score < 0 {
 				return -1
 			}
@@ -246,14 +251,14 @@ func lspArray(elem lspShape) lspShape {
 }
 
 func lspTuple(elems ...lspShape) lspShape {
-	return func(v any) int {
+	return func(v any, lax bool) int {
 		items, ok := v.([]any)
 		if !ok || len(items) != len(elems) {
 			return -1
 		}
 		total := 0
 		for i, item := range items {
-			score := elems[i](item)
+			score := elems[i](item, lax)
 			if score < 0 {
 				return -1
 			}
@@ -264,14 +269,14 @@ func lspTuple(elems ...lspShape) lspShape {
 }
 
 func lspMap(elem lspShape) lspShape {
-	return func(v any) int {
+	return func(v any, lax bool) int {
 		object, ok := v.(map[string]any)
 		if !ok {
 			return -1
 		}
 		total := 0
 		for _, item := range object {
-			score := elem(item)
+			score := elem(item, lax)
 			if score < 0 {
 				return -1
 			}
@@ -282,16 +287,16 @@ func lspMap(elem lspShape) lspShape {
 }
 
 func lspOr(members ...lspShape) lspShape {
-	return func(v any) int {
+	return func(v any, lax bool) int {
 		best := -1
 		for _, member := range members {
-			best = max(best, member(v))
+			best = max(best, member(v, lax))
 		}
 		return best
 	}
 }
 
-func lspObject(v any, fields ...lspField) int {
+func lspObject(v any, lax bool, fields ...lspField) int {
 	object, ok := v.(map[string]any)
 	if !ok {
 		return -1
@@ -305,14 +310,22 @@ func lspObject(v any, fields ...lspField) int {
 			}
 			continue
 		}
-		if !present {
-			return -1
+		score := -1
+		if present {
+			score = field.required(value, lax)
 		}
-		score := field.required(value)
-		if score < 0 {
+		switch {
+		case score >= 0:
+			total += score + 1
+		case !lax || value != nil || field.literal:
 			return -1
+		case present:
+			total++
 		}
-		total += score + 1
+	}
+	// A lax match must still be about this type.
+	if lax && total == 0 && len(object) > 0 {
+		return -1
 	}
 	return total
 }
