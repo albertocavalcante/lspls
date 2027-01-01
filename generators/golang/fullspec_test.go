@@ -3,7 +3,12 @@
 package golang_test
 
 import (
+	"bytes"
 	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"slices"
 	"testing"
 
 	"github.com/albertocavalcante/lspls/generators/golang"
@@ -34,5 +39,56 @@ func TestFullSpecTypeChecks(t *testing.T) {
 				})
 			})
 		}
+	}
+}
+
+// TestFullSpecRoundTrip compiles the full output together with a program that
+// decodes and re-encodes sample messages.
+func TestFullSpecRoundTrip(t *testing.T) {
+	out, err := golang.New(testutil.Spec(t), golang.Config{
+		PackageName:    "protocol",
+		GenerateClient: true,
+		GenerateServer: true,
+	}).Generate()
+	if err != nil {
+		t.Fatalf("generate: %v", err)
+	}
+
+	samples := testutil.Samples(t)
+	var types []string
+	for _, s := range samples {
+		if !slices.Contains(types, s.Type) {
+			types = append(types, s.Type)
+		}
+	}
+	var registry bytes.Buffer
+	registry.WriteString("package protocol\n\nvar newValue = map[string]func() any{\n")
+	for _, name := range types {
+		fmt.Fprintf(&registry, "%q: func() any { return new(%s) },\n", name, name)
+	}
+	registry.WriteString("}\n")
+
+	harness, err := os.ReadFile("testdata/roundtrip_test.go.txt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	for name, content := range map[string][]byte{
+		"go.mod":            []byte("module protocol\n\ngo 1.24\n"),
+		"protocol.go":       out.Protocol,
+		"registry_test.go":  registry.Bytes(),
+		"roundtrip_test.go": harness,
+		"samples.json":      testutil.SamplesJSON(t),
+	} {
+		if err := os.WriteFile(filepath.Join(dir, name), content, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	cmd := exec.Command("go", "test", "./...")
+	cmd.Dir = dir
+	cmd.Env = append(os.Environ(), "GOWORK=off", "GOFLAGS=")
+	if output, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("go test: %v\n%s", err, output)
 	}
 }

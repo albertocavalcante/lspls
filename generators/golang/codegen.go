@@ -100,7 +100,7 @@ type Generator struct {
 
 	// orTypes tracks generated Or_* union types to avoid duplicates.
 	// Key is the type name (e.g., "Or_TextEdit_AnnotatedTextEdit"), value is the type definition.
-	orTypes *orderedMap[orTypeInfo]
+	orTypes *orderedMap[*orTypeInfo]
 
 	// proposedTypes caches whether a type is proposed for O(1) lookup.
 	proposedTypes map[string]bool
@@ -113,12 +113,6 @@ type Generator struct {
 
 	// methodConsts holds method name constants (e.g., MethodTextDocumentHover = "textDocument/hover").
 	methodConsts *orderedMap[string]
-}
-
-// orTypeInfo holds information about a generated Or_* type.
-type orTypeInfo struct {
-	name      string   // Type name (e.g., "Or_TextEdit_AnnotatedTextEdit")
-	itemNames []string // Sorted Go type names of union members
 }
 
 // methodInfo holds information about an LSP method for interface generation.
@@ -138,7 +132,7 @@ func New(m *model.Model, cfg Config) *Generator {
 		config:        cfg,
 		types:         newOrderedMap[string](),
 		consts:        newOrderedMap[string](),
-		orTypes:       newOrderedMap[orTypeInfo](),
+		orTypes:       newOrderedMap[*orTypeInfo](),
 		proposedTypes: buildProposedCache(m),
 		serverMethods: newOrderedMap[methodInfo](),
 		clientMethods: newOrderedMap[methodInfo](),

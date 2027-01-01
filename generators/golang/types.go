@@ -326,94 +326,38 @@ func (g *Generator) getOrType(t *model.Type) string {
 		return "any"
 	}
 
-	// Build pairs of (identName, goType) for each item so we can sort together
+	// Sort by identifier-safe name (for deterministic Or_* type names)
 	type namePair struct {
 		identName string
-		goType    string
+		item      *model.Type
 	}
 	var pairs []namePair
 	for _, item := range nonNullItems {
-		pairs = append(pairs, namePair{
-			identName: g.typeNameForIdent(item),
-			goType:    g.goType(item),
-		})
+		pairs = append(pairs, namePair{g.typeNameForIdent(item), item})
 	}
-
-	// Sort by identifier-safe name (for deterministic Or_* type names)
-	slices.SortFunc(pairs, func(a, b namePair) int {
+	slices.SortStableFunc(pairs, func(a, b namePair) int {
 		return cmp.Compare(a.identName, b.identName)
 	})
 
-	// Extract sorted names
-	var identNames []string
-	var itemNames []string
-	for _, p := range pairs {
-		identNames = append(identNames, p.identName)
-		itemNames = append(itemNames, p.goType)
+	identNames := make([]string, len(pairs))
+	for i, p := range pairs {
+		identNames[i] = p.identName
 	}
 
 	// Generate the type name: Or_Type1_Type2_... (using identifier-safe names)
 	typeName := "Or_" + strings.Join(identNames, "_")
 
-	// Check if we've already registered this type
-	if _, exists := g.orTypes.m[typeName]; !exists {
-		g.orTypes.set(typeName, orTypeInfo{
-			name:      typeName,
-			itemNames: itemNames,
-		})
+	// Register the members. Unions that share a name can add members.
+	info, exists := g.orTypes.m[typeName]
+	if !exists {
+		info = &orTypeInfo{name: typeName}
+		g.orTypes.set(typeName, info)
+	}
+	for _, p := range pairs {
+		info.add(g.goType(p.item), p.item)
 	}
 
 	return typeName
-}
-
-// generateOrTypes generates all registered Or_* union types and their JSON methods.
-func (g *Generator) generateOrTypes() string {
-	var buf bytes.Buffer
-
-	for _, name := range g.orTypes.keys() {
-		info := g.orTypes.get(name)
-		g.generateOrType(&buf, info)
-	}
-
-	return buf.String()
-}
-
-// generateOrType generates a single Or_* union type with its MarshalJSON and UnmarshalJSON methods.
-func (g *Generator) generateOrType(buf *bytes.Buffer, info orTypeInfo) {
-	// Type comment listing the union members
-	fmt.Fprintf(buf, "// %s is a union type for: %s\n", info.name, strings.Join(info.itemNames, " | "))
-	fmt.Fprintf(buf, "type %s struct {\n", info.name)
-	fmt.Fprintf(buf, "\tValue any `json:\"value\"`\n")
-	buf.WriteString("}\n\n")
-
-	// MarshalJSON method
-	fmt.Fprintf(buf, "func (t %s) MarshalJSON() ([]byte, error) {\n", info.name)
-	buf.WriteString("\tswitch x := t.Value.(type) {\n")
-	for _, name := range info.itemNames {
-		fmt.Fprintf(buf, "\tcase %s:\n", name)
-		buf.WriteString("\t\treturn json.Marshal(x)\n")
-	}
-	buf.WriteString("\tcase nil:\n")
-	buf.WriteString("\t\treturn []byte(\"null\"), nil\n")
-	buf.WriteString("\t}\n")
-	fmt.Fprintf(buf, "\treturn nil, fmt.Errorf(\"type %%T not one of %v\", t.Value)\n", info.itemNames)
-	buf.WriteString("}\n\n")
-
-	// UnmarshalJSON method
-	fmt.Fprintf(buf, "func (t *%s) UnmarshalJSON(x []byte) error {\n", info.name)
-	buf.WriteString("\tif string(x) == \"null\" {\n")
-	buf.WriteString("\t\tt.Value = nil\n")
-	buf.WriteString("\t\treturn nil\n")
-	buf.WriteString("\t}\n")
-	for i, name := range info.itemNames {
-		fmt.Fprintf(buf, "\tvar h%d %s\n", i, name)
-		fmt.Fprintf(buf, "\tif err := json.Unmarshal(x, &h%d); err == nil {\n", i)
-		fmt.Fprintf(buf, "\t\tt.Value = h%d\n", i)
-		buf.WriteString("\t\treturn nil\n")
-		buf.WriteString("\t}\n")
-	}
-	fmt.Fprintf(buf, "\treturn fmt.Errorf(\"unmarshal failed to match one of %v\")\n", info.itemNames)
-	buf.WriteString("}\n\n")
 }
 
 func exportName(name string) string {

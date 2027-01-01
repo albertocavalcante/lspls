@@ -15,6 +15,9 @@ import (
 //go:embed testdata/metaModel.json
 var specJSON []byte
 
+//go:embed testdata/samples.json
+var samplesJSON []byte
+
 // Spec returns the complete LSP model.
 func Spec(t *testing.T) *model.Model {
 	t.Helper()
@@ -23,4 +26,27 @@ func Spec(t *testing.T) *model.Model {
 		t.Fatalf("parse spec: %v", err)
 	}
 	return &m
+}
+
+// Sample is an LSP JSON value that generated code must keep unchanged.
+type Sample struct {
+	Type   string          `json:"type"`             // the LSP type name
+	Groovy string          `json:"groovy,omitempty"` // for aliases, which Groovy lacks
+	JSON   json.RawMessage `json:"json"`
+}
+
+// SamplesJSON returns the samples as a JSON array.
+func SamplesJSON(t *testing.T) []byte {
+	t.Helper()
+	return samplesJSON
+}
+
+// Samples returns the sample values.
+func Samples(t *testing.T) []Sample {
+	t.Helper()
+	var samples []Sample
+	if err := json.Unmarshal(samplesJSON, &samples); err != nil {
+		t.Fatalf("parse samples: %v", err)
+	}
+	return samples
 }
