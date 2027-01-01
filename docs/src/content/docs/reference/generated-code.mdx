@@ -95,24 +95,21 @@ func (t Or_Location_ArrLocation) MarshalJSON() ([]byte, error) {
     return nil, fmt.Errorf("type %T not one of [Location []Location]", t.Value)
 }
 
+// UnmarshalJSON decodes into the member that matches x best.
 func (t *Or_Location_ArrLocation) UnmarshalJSON(x []byte) error {
-    if string(x) == "null" {
-        t.Value = nil
-        return nil
-    }
-    var h0 Location
-    if err := json.Unmarshal(x, &h0); err == nil {
-        t.Value = h0
-        return nil
-    }
-    var h1 []Location
-    if err := json.Unmarshal(x, &h1); err == nil {
-        t.Value = h1
-        return nil
-    }
-    return fmt.Errorf("unmarshal failed to match one of [Location []Location]")
+    return lspDecode(x, "Or_Location_ArrLocation", &t.Value,
+        lspMember{lspArray(lspShapeLocation), lspAs[[]Location]},
+        lspMember{lspShapeLocation, lspAs[Location]},
+    )
 }
 ```
+
+A member is chosen by the shape of the JSON, not by trying each in turn: its
+required properties and fixed strings such as `"kind": "create"` must be there,
+and among the members that fit, the one declaring most of the properties present
+wins. Unknown properties are ignored. Only when no member fits is a required
+property allowed to be missing or `null`, as some peers send `"items": null`.
+Fixed strings must still match. JSON that fits no member is an error.
 
 ### Type Aliases
 

@@ -1,0 +1,85 @@
+package protocol
+
+import (
+	"bytes"
+	"encoding/json"
+	"os"
+	"reflect"
+	"testing"
+)
+
+// decode parses data keeping numbers exact, so that values can be compared.
+func decode(t *testing.T, data []byte) any {
+	t.Helper()
+	d := json.NewDecoder(bytes.NewReader(data))
+	d.UseNumber()
+	var v any
+	if err := d.Decode(&v); err != nil {
+		t.Fatal(err)
+	}
+	return v
+}
+
+func TestRoundTrip(t *testing.T) {
+	data, err := os.ReadFile("samples.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var samples []struct {
+		Type string
+		JSON json.RawMessage
+	}
+	if err := json.Unmarshal(data, &samples); err != nil {
+		t.Fatal(err)
+	}
+	for _, s := range samples {
+		value := newValue[s.Type]()
+		if err := json.Unmarshal(s.JSON, value); err != nil {
+			t.Errorf("%s %s: decode: %v", s.Type, s.JSON, err)
+			continue
+		}
+		got, err := json.Marshal(value)
+		if err != nil {
+			t.Errorf("%s %s: encode: %v", s.Type, s.JSON, err)
+			continue
+		}
+		if !reflect.DeepEqual(decode(t, got), decode(t, s.JSON)) {
+			t.Errorf("%s:\n got %s\nwant %s", s.Type, got, s.JSON)
+		}
+	}
+}
+
+// Peers, and nil slices in Go, send required properties as null or not at all.
+func TestLaxDecode(t *testing.T) {
+	for _, s := range []struct{ typ, json, member string }{
+		{"Completion", `{"isIncomplete":false,"items":null}`, "CompletionList"},
+		{"Completion", `{"items":[{"label":"x"}]}`, "CompletionList"},
+		{"Report", `{"kind":"full","items":null}`, "RelatedFullDocumentDiagnosticReport"},
+		{"Change", `{"textDocument":{"uri":"u"},"edits":null}`, "TextDocumentEdit"},
+		// Among lax matches, the one with the fewest missing properties wins.
+		{"Tokens", `{"legend":{"tokenTypes":["a"],"tokenModifiers":null},"full":true}`, "SemanticTokensOptions"},
+		{"Diagnostics", `{"interFileDependencies":true}`, "DiagnosticOptions"},
+	} {
+		value := laxValue[s.typ]()
+		if err := json.Unmarshal([]byte(s.json), value); err != nil {
+			t.Errorf("%s: %v", s.json, err)
+			continue
+		}
+		if got := reflect.ValueOf(value).Elem().Field(0).Elem().Type().Name(); got != s.member {
+			t.Errorf("%s: decoded as %s, want %s", s.json, got, s.member)
+		}
+	}
+	for _, s := range []struct{ typ, json string }{
+		{"Report", `{"kind":"partial","items":[]}`},
+		{"Report", `{"other":1}`},
+		{"Change", `{"kind":"move","uri":"u"}`},
+		{"Completion", `7`},
+		// A member that fits but does not decode must not fall back to a looser
+		// one, which here would drop the edit.
+		{"Action", `{"title":"t","edit":{"documentChanges":[{"textDocument":{"uri":"u","version":1},"edits":[1]}]}}`},
+	} {
+		if err := json.Unmarshal([]byte(s.json), laxValue[s.typ]()); err == nil {
+			t.Errorf("%s %s: decoded", s.typ, s.json)
+		}
+	}
+}

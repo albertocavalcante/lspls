@@ -106,32 +106,262 @@ type Or_MarkedString_string struct {
 
 func (t Or_MarkedString_string) MarshalJSON() ([]byte, error) {
 	switch x := t.Value.(type) {
+	case nil:
+		return []byte("null"), nil
 	case MarkedString:
 		return json.Marshal(x)
 	case string:
 		return json.Marshal(x)
-	case nil:
-		return []byte("null"), nil
 	}
 	return nil, fmt.Errorf("type %T not one of [MarkedString string]", t.Value)
 }
 
+// UnmarshalJSON decodes into the member that matches x best.
 func (t *Or_MarkedString_string) UnmarshalJSON(x []byte) error {
+	return lspDecode(x, "Or_MarkedString_string", &t.Value,
+		lspMember{lspString, lspAs[string]},
+		lspMember{lspShapeMarkedString, lspAs[MarkedString]},
+	)
+}
+
+func lspShapeMarkedString(v any, missing *int) int {
+	return lspObject(v, missing,
+		lspField{name: "language", required: lspString},
+	)
+}
+
+// lspShape reports how well a decoded JSON value fits a type: -1 when it does
+// not fit, and otherwise the number of object properties the type declares.
+// When missing is not nil, a required property may be missing or null, and is
+// counted there.
+type lspShape func(v any, missing *int) int
+
+type lspField struct {
+	name     string
+	required lspShape // nil when the property is optional
+	literal  bool     // a fixed string, which tells members apart
+}
+
+type lspMember struct {
+	shape  lspShape
+	decode func([]byte) (any, error)
+}
+
+// lspDecode decodes x into the member that fits best. Among members that fit
+// equally well, the first one wins. Only when none fits are required properties
+// allowed to be missing or null, as some peers send them that way.
+func lspDecode(x []byte, name string, out *any, members ...lspMember) error {
 	if string(x) == "null" {
-		t.Value = nil
+		*out = nil
 		return nil
 	}
-	var h0 MarkedString
-	if err := json.Unmarshal(x, &h0); err == nil {
-		t.Value = h0
-		return nil
+	var v any
+	if err := json.Unmarshal(x, &v); err != nil {
+		return err
 	}
-	var h1 string
-	if err := json.Unmarshal(x, &h1); err == nil {
-		t.Value = h1
-		return nil
+	var failure error
+	for _, lax := range []bool{false, true} {
+		scores := make([]int, len(members))
+		missing := make([]int, len(members))
+		for i, m := range members {
+			if lax {
+				scores[i] = m.shape(v, &missing[i])
+			} else {
+				scores[i] = m.shape(v, nil)
+			}
+		}
+		for {
+			best := -1
+			for i, score := range scores {
+				if score >= 0 && (best < 0 || lspBetter(score, missing[i], scores[best], missing[best])) {
+					best = i
+				}
+			}
+			if best < 0 {
+				break
+			}
+			value, err := members[best].decode(x)
+			if err == nil {
+				*out = value
+				return nil
+			}
+			failure = err
+			scores[best] = -1
+		}
+		// A member that fitted but could not be decoded is malformed: a looser
+		// match would drop what is wrong with it.
+		if failure != nil {
+			return fmt.Errorf("%s: %w", name, failure)
+		}
 	}
-	return fmt.Errorf("unmarshal failed to match one of [MarkedString string]")
+	return fmt.Errorf("%s: JSON matches no member of the union", name)
+}
+
+// lspBetter reports whether the first fit is better: it declares more of the
+// properties present, or as many with fewer required ones missing.
+func lspBetter(score, missing, otherScore, otherMissing int) bool {
+	return score > otherScore || score == otherScore && missing < otherMissing
+}
+
+func lspAs[T any](x []byte) (any, error) {
+	var value T
+	err := json.Unmarshal(x, &value)
+	return value, err
+}
+
+func lspFit(ok bool) int {
+	if ok {
+		return 0
+	}
+	return -1
+}
+
+func lspAny(any, *int) int { return 0 }
+
+func lspNull(v any, _ *int) int { return lspFit(v == nil) }
+
+func lspBool(v any, _ *int) int {
+	_, ok := v.(bool)
+	return lspFit(ok)
+}
+
+func lspString(v any, _ *int) int {
+	_, ok := v.(string)
+	return lspFit(ok)
+}
+
+func lspDecimal(v any, _ *int) int {
+	_, ok := v.(float64)
+	return lspFit(ok)
+}
+
+func lspInt(v any, _ *int) int {
+	n, ok := v.(float64)
+	return lspFit(ok && n >= -1<<31 && n < 1<<31 && n == float64(int64(n)))
+}
+
+func lspUint(v any, _ *int) int {
+	n, ok := v.(float64)
+	return lspFit(ok && n >= 0 && n < 1<<32 && n == float64(int64(n)))
+}
+
+func lspLiteral(want string) lspShape {
+	return func(v any, _ *int) int {
+		got, ok := v.(string)
+		return lspFit(ok && got == want)
+	}
+}
+
+func lspArray(elem lspShape) lspShape {
+	return func(v any, missing *int) int {
+		items, ok := v.([]any)
+		if !ok {
+			return -1
+		}
+		total := 0
+		for _, item := range items {
+			score := elem(item, missing)
+			if score < 0 {
+				return -1
+			}
+			total += score
+		}
+		return total
+	}
+}
+
+func lspTuple(elems ...lspShape) lspShape {
+	return func(v any, missing *int) int {
+		items, ok := v.([]any)
+		if !ok || len(items) != len(elems) {
+			return -1
+		}
+		total := 0
+		for i, item := range items {
+			score := elems[i](item, missing)
+			if score < 0 {
+				return -1
+			}
+			total += score
+		}
+		return total
+	}
+}
+
+func lspMap(elem lspShape) lspShape {
+	return func(v any, missing *int) int {
+		object, ok := v.(map[string]any)
+		if !ok {
+			return -1
+		}
+		total := 0
+		for _, item := range object {
+			score := elem(item, missing)
+			if score < 0 {
+				return -1
+			}
+			total += score
+		}
+		return total
+	}
+}
+
+func lspOr(members ...lspShape) lspShape {
+	return func(v any, missing *int) int {
+		best, fewest := -1, 0
+		for _, member := range members {
+			var count int
+			var counter *int
+			if missing != nil {
+				counter = &count
+			}
+			score := member(v, counter)
+			if score >= 0 && (best < 0 || lspBetter(score, count, best, fewest)) {
+				best, fewest = score, count
+			}
+		}
+		if missing != nil {
+			*missing += fewest
+		}
+		return best
+	}
+}
+
+func lspObject(v any, missing *int, fields ...lspField) int {
+	object, ok := v.(map[string]any)
+	if !ok {
+		return -1
+	}
+	total := 0
+	for _, field := range fields {
+		value, present := object[field.name]
+		if field.required == nil {
+			if present {
+				total++
+			}
+			continue
+		}
+		score := -1
+		if present {
+			score = field.required(value, missing)
+		}
+		switch {
+		case score >= 0:
+			total += score + 1
+		case missing == nil || value != nil || field.literal:
+			return -1
+		default:
+			*missing++
+			if present {
+				total++
+			}
+		}
+	}
+	// A lax match must still be about this type.
+	if missing != nil && total == 0 && len(object) > 0 {
+		return -1
+	}
+	return total
 }
 -- want/protocol.go --
 // Code generated by lspls. DO NOT EDIT.
