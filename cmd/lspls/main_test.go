@@ -25,7 +25,9 @@ const unionSpec = `{
     {"name": "Hover", "properties": [{"name": "contents", "type": {"kind": "or", "items": [
       {"kind": "base", "name": "string"}, {"kind": "base", "name": "integer"}]}}]},
     {"name": "Later", "proposed": true, "properties": []}
-  ]
+  ],
+  "enumerations": [{"name": "Severity", "type": {"kind": "base", "name": "uinteger"}, "values": [{"name": "Error", "value": 1}]}],
+  "typeAliases": [{"name": "Selector", "type": {"kind": "base", "name": "string"}}]
 }`
 
 // lspls runs the command with args against unionSpec and returns its stdout.
@@ -127,7 +129,7 @@ func TestUnknownTypeNameFails(t *testing.T) {
 }
 
 func TestKnownTypeNames(t *testing.T) {
-	for _, args := range [][]string{{"-t", " Hover, "}, {"-t", "Later", "--proposed"}} {
+	for _, args := range [][]string{{"-t", " Hover, "}, {"-t", "Severity,Selector"}, {"-t", "Later", "--proposed"}} {
 		if _, err := lspls(t, args...); err != nil {
 			t.Errorf("%v: %v", args, err)
 		}
