@@ -23,7 +23,8 @@ const unionSpec = `{
   ],
   "structures": [
     {"name": "Hover", "properties": [{"name": "contents", "type": {"kind": "or", "items": [
-      {"kind": "base", "name": "string"}, {"kind": "base", "name": "integer"}]}}]}
+      {"kind": "base", "name": "string"}, {"kind": "base", "name": "integer"}]}}]},
+    {"name": "Later", "proposed": true, "properties": []}
   ]
 }`
 
@@ -97,6 +98,38 @@ func TestDryRunWithOutputPrintsEverything(t *testing.T) {
 				t.Fatal(err)
 			}
 			assertCompleteGoFile(t, out)
+		}
+	}
+}
+
+func TestUnknownTypeNameFails(t *testing.T) {
+	tests := []struct {
+		types string
+		want  string
+	}{
+		{"Hovr", `unknown type "Hovr" (did you mean "Hover"?)`},
+		{"Hover,Nothing", `unknown type "Nothing"`},
+		{"Later", `type "Later" is proposed, use --proposed to include it`},
+		{",", `no type names in ","`},
+	}
+	for _, tt := range tests {
+		t.Run(tt.types, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "types.go")
+			_, err := lspls(t, "-t", tt.types, "-o", path)
+			if err == nil || err.Error() != tt.want {
+				t.Errorf("error = %v, want %s", err, tt.want)
+			}
+			if _, err := os.Stat(path); err == nil {
+				t.Error("a file was written")
+			}
+		})
+	}
+}
+
+func TestKnownTypeNames(t *testing.T) {
+	for _, args := range [][]string{{"-t", " Hover, "}, {"-t", "Later", "--proposed"}} {
+		if _, err := lspls(t, args...); err != nil {
+			t.Errorf("%v: %v", args, err)
 		}
 	}
 }
