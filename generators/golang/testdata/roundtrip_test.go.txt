@@ -56,6 +56,9 @@ func TestLaxDecode(t *testing.T) {
 		{"Completion", `{"items":[{"label":"x"}]}`, "CompletionList"},
 		{"Report", `{"kind":"full","items":null}`, "RelatedFullDocumentDiagnosticReport"},
 		{"Change", `{"textDocument":{"uri":"u"},"edits":null}`, "TextDocumentEdit"},
+		// Among lax matches, the one with the fewest missing properties wins.
+		{"Tokens", `{"legend":{"tokenTypes":["a"],"tokenModifiers":null},"full":true}`, "SemanticTokensOptions"},
+		{"Diagnostics", `{"interFileDependencies":true}`, "DiagnosticOptions"},
 	} {
 		value := laxValue[s.typ]()
 		if err := json.Unmarshal([]byte(s.json), value); err != nil {
@@ -71,6 +74,9 @@ func TestLaxDecode(t *testing.T) {
 		{"Report", `{"other":1}`},
 		{"Change", `{"kind":"move","uri":"u"}`},
 		{"Completion", `7`},
+		// A member that fits but does not decode must not fall back to a looser
+		// one, which here would drop the edit.
+		{"Action", `{"title":"t","edit":{"documentChanges":[{"textDocument":{"uri":"u","version":1},"edits":[1]}]}}`},
 	} {
 		if err := json.Unmarshal([]byte(s.json), laxValue[s.typ]()); err == nil {
 			t.Errorf("%s %s: decoded", s.typ, s.json)

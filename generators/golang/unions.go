@@ -68,7 +68,7 @@ func (g *Generator) generateOrTypes() string {
 
 	// Rendering the members above registered every structure they reach.
 	for _, name := range shapes.Objects() {
-		fmt.Fprintf(&buf, "func lspShape%s(v any, lax bool) int {\n", exportName(name))
+		fmt.Fprintf(&buf, "func lspShape%s(v any, missing *int) int {\n", exportName(name))
 		fmt.Fprintf(&buf, "\treturn %s\n}\n\n", objectExpr(shapes.Object(name)))
 	}
 	buf.WriteString(unionRuntime)
@@ -158,7 +158,7 @@ func shapeExpr(s *shape.Shape) string {
 		if s.Name != "" {
 			return "lspShape" + exportName(s.Name)
 		}
-		return "func(v any, lax bool) int { return " + objectExpr(s.Fields) + " }"
+		return "func(v any, missing *int) int { return " + objectExpr(s.Fields) + " }"
 	default:
 		return "lspAny"
 	}
@@ -174,7 +174,7 @@ func shapeList(shapes []*shape.Shape) string {
 
 func objectExpr(fields []shape.Field) string {
 	var b strings.Builder
-	b.WriteString("lspObject(v, lax,\n")
+	b.WriteString("lspObject(v, missing,\n")
 	for _, f := range fields {
 		switch {
 		case f.Shape == nil:

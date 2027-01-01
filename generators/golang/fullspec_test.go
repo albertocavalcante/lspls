@@ -81,15 +81,21 @@ func TestFullSpecRoundTrip(t *testing.T) {
 		}
 		return match[1]
 	}
-	change := regexp.MustCompile(`DocumentChanges +\[\](Or_\w+)`).FindStringSubmatch(string(out.Protocol))
-	if change == nil {
-		t.Fatal("no union in documentChanges")
+	field := func(name string) string {
+		match := regexp.MustCompile(`\s` + name + ` +(?:\[\]|\*)(Or_\w+)`).FindStringSubmatch(string(out.Protocol))
+		if match == nil {
+			t.Fatalf("no union in %s", name)
+		}
+		return match[1]
 	}
 	registry.WriteString("\nvar laxValue = map[string]func() any{\n")
 	for name, union := range map[string]string{
-		"Completion": result("TextDocumentCompletion"),
-		"Report":     "DocumentDiagnosticReport",
-		"Change":     change[1],
+		"Completion":  result("TextDocumentCompletion"),
+		"Report":      "DocumentDiagnosticReport",
+		"Change":      field("DocumentChanges"),
+		"Tokens":      field("SemanticTokensProvider"),
+		"Diagnostics": field("DiagnosticProvider"),
+		"Action":      "Or_CodeAction_Command",
 	} {
 		fmt.Fprintf(&registry, "%q: func() any { return new(%s) },\n", name, union)
 	}
