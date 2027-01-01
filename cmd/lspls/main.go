@@ -189,11 +189,9 @@ Examples:
 	}
 	cfg.Options["package"] = *packageName
 
-	if *types != "" {
-		cfg.Types = strings.Split(*types, ",")
-		for i := range cfg.Types {
-			cfg.Types[i] = strings.TrimSpace(cfg.Types[i])
-		}
+	cfg.Types, err = typeFilter(*types, result.Model, *proposed)
+	if err != nil {
+		return err
 	}
 
 	// Generate code
